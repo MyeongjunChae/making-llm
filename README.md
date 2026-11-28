@@ -25,14 +25,49 @@ $ llm sample --ckpt checkpoints/gpt-1.26m.bin --prompt "ROMEO:" --tokens 200
 | Tokenizer | byte-level BPE, 1,792 merges, vocab 2,048 |
 | Tokens | 359,259 (3.10x compression) |
 | Untrained loss | 7.6473 (ln 2048 = 7.6246) |
-| **Trained loss** | **TBD** |
+| **Train loss, step 4000** | **2.93** (perplexity 18.7) |
+| **Best val loss** | **5.0457** (perplexity 155.4) at step 1500 |
+| Val loss, step 4000 | 5.7034 (perplexity 299.9) |
 | Training | 4,000 steps, batch 32 x 64 tokens, AdamW |
 | Hardware | i5-14400, 16 threads, no GPU |
-| Speed | ~3,400 tokens/s |
+| Speed | ~3,400 tokens/s (idle machine); 825-1,000 tok/s under CPU contention |
+| Wall clock | 134 minutes for the 4,000 steps |
 
 The article reports a trained loss of 3.9490 (perplexity 51.9). That number is
 a *training* loss from a single logged step, so it is the right thing to compare
-against the train loss here rather than the held-out one.
+against the train loss here rather than the held-out one — and on that basis the
+1.26M model here goes a little further: 2.93 at step 4000.
+
+### Overfitting, honestly
+
+4000 steps x 2048 tokens is 8.2M tokens through a 359k-token corpus: about 24
+epochs. The train loss keeps falling (4.10 at step 1500 -> 2.93 at step 4000)
+while held-out loss bottoms out at 5.0457 at step 1500 and then climbs to 5.70.
+That is plain memorisation, and the `.best` checkpoint is the one to sample from
+if you care about generalisation.
+
+One caveat about the val number: the split is contiguous (the last 5% of the
+corpus), not shuffled, so "val loss" measures generalisation to one particular
+stretch of Shakespeare rather than to Shakespeare in general. The step-4000
+checkpoint, despite the worse val loss, actually produces the more fluent text
+below because it has memorised more of the training text.
+
+```
+ROMEO: pleader, Pisaular, you shall
+be my newly rophant sight: pardon you have heard.
+To whom my business bud my sons and young room,
+Douts my brother Pomfreen?
+
+ISABELLA:
+I am for good musicions, and fet's news:
+Petruchio that I must. Go the queen wed
+```
+
+(`llm sample --ckpt checkpoints/gpt-1.26m.bin --prompt "ROMEO:" --tokens 300 --temp 0.8 --top-k 40`)
+
+The fix is regularisation, not more steps: `--dropout 0.1` and/or early stopping
+around step 1500. Dropout is implemented and wired through every kernel; it is
+just off by default to keep the default run identical to the article's setup.
 
 ## Architecture
 
@@ -117,6 +152,8 @@ llm export --ckpt checkpoints/gpt-1.26m.bin --out weights.bin
 ```
 
 `--resume` continues from an existing checkpoint, including the AdamW moments.
+`--dropout 0.1` turns on dropout in every place the architecture has it (embedding,
+attention output, FFN output) — worth using here, see the overfitting note above.
 
 ## Verifying it, instead of trusting it
 
