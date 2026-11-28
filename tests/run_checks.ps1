@@ -46,10 +46,10 @@ foreach ($s in $shapes) {
     foreach ($wo in @($false, $true)) {
         $label = "gradcheck L=$l H=$h C=$e T=$c B=$b wo=$wo"
         Step $label {
-            $args = @('gradcheck', '--layers', $l, '--heads', $h, '--emb', $e,
-                      '--ctx', $c, '--batch', $b)
-            if ($wo) { $args += '--use-wo' }
-            & $exe @args
+            $cli = @('gradcheck', '--layers', $l, '--heads', $h, '--emb', $e,
+                     '--ctx', $c, '--batch', $b)
+            if ($wo) { $cli += '--use-wo' }
+            & $exe @cli
         }
     }
 }
