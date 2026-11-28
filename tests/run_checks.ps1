@@ -54,6 +54,16 @@ foreach ($s in $shapes) {
     }
 }
 
+# Dropout is stochastic, so gradcheck reseeds before every forward to fix the
+# mask.  That makes the finite differences meaningful and exercises the
+# dropout backward, including its 1/(1-p) scaling, which nothing else covers.
+foreach ($s in @(@(2, 2, 16, 8, 2), @(4, 8, 128, 64, 4))) {
+    $l, $h, $e, $c, $b = $s
+    Step "gradcheck dropout=0.1 L=$l H=$h C=$e T=$c B=$b" {
+        & $exe gradcheck --layers $l --heads $h --emb $e --ctx $c --batch $b --dropout 0.1
+    }
+}
+
 $merges = Join-Path $root 'data\tinyshakespeare.merges.bin'
 $corpus = Join-Path $root 'data\tinyshakespeare.txt'
 if ((Test-Path $merges) -and (Test-Path $corpus)) {

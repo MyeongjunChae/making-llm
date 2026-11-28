@@ -163,7 +163,8 @@ wrong. Four checks ship with the binary:
 ```
 llm lncheck     # LayerNorm fwd/bwd against finite differences
 llm attncheck   # causal multi-head attention fwd/bwd, in isolation
-llm gradcheck   # the whole model, every parameter, both attention variants
+llm gradcheck   # the whole model, every parameter, both attention variants,
+                # plus --dropout 0.1 for the dropout backward
 llm roundtrip   # BPE encode -> decode is byte-identical
 ```
 
@@ -178,6 +179,12 @@ random sign vector `v` over all 1.26M parameters and compare
 
 That aggregates the whole gradient into one number and resolves to ~1e-4. It is
 what catches a residual connection that silently drops its gradient.
+
+`gradcheck --dropout 0.1` checks the dropout path too. Dropout is stochastic, so
+two forwards of the same weights would use different masks and finite differences
+would measure mask noise. Reseeding the RNG immediately before every forward makes
+the mask a fixed function of the weights, which is exactly the thing whose
+derivative the analytic backward computes — including the `1/(1-p)` scaling.
 
 Run everything:
 

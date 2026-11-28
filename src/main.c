@@ -162,11 +162,23 @@ static int cmd_info(int argc, char **argv) {
 /*  gradcheck: finite differences vs the analytic backward pass            */
 /* ======================================================================= */
 
+/* When dropout is on, two forwards of the same weights draw different masks,
+ * so finite differences would measure mask noise instead of a gradient.  The
+ * analytic gradient is defined for the mask that was actually used, so we
+ * reseed immediately before every forward: the mask becomes a fixed function
+ * of the weights, and the two numbers become comparable. */
+static unsigned int g_fwd_seed = 0;
+
+static float grad_forward(GPT *m, Acts *a) {
+    if (g_fwd_seed) rng_seed(g_fwd_seed);
+    return gpt_forward(m, a);
+}
+
 /* Same loss as gpt_forward, but summed in double.  Finite differences need
  * every bit of headroom we can get, because the loss is only ~4.15 and a
  * float32 ulp there is already 2.4e-7. */
 static double loss_f64(GPT *m, Acts *a) {
-    gpt_forward(m, a);
+    grad_forward(m, a);
     const int V = a->V;
     const int rows = a->B * a->T;
     double total = 0.0;
@@ -181,7 +193,6 @@ static double loss_f64(GPT *m, Acts *a) {
     }
     return total / (double)rows;
 }
-
 static int cmd_gradcheck(int argc, char **argv) {
     const int threads = arg_int(argc, argv, "--threads", 0);
     const int verbose = arg_flag(argc, argv, "--verbose");
@@ -193,6 +204,7 @@ static int cmd_gradcheck(int argc, char **argv) {
     const int g_heads  = arg_int(argc, argv, "--heads", 2);
     const int g_ctx    = arg_int(argc, argv, "--ctx", 8);
     const int g_batch  = arg_int(argc, argv, "--batch", 2);
+    const float g_drop = arg_float(argc, argv, "--dropout", 0.0f);
 
     GPTConfig cfg;
     cfg.vocab_size = 64;
@@ -202,8 +214,12 @@ static int cmd_gradcheck(int argc, char **argv) {
     cfg.n_layers   = g_layers;
     cfg.hidden_dim = 4 * g_emb;
     cfg.eps        = 1e-5f;
-    cfg.drop_rate  = 0.0f;
+    cfg.drop_rate  = g_drop;
     cfg.use_wo     = arg_flag(argc, argv, "--use-wo") ? 1 : 0;
+
+    /* Fix the dropout mask across every forward (see grad_forward). */
+    g_fwd_seed = g_drop > 0.0f ? 777u : 0u;
+    if (g_drop > 0.0f) printf("dropout %.2f, mask fixed with seed 777\n", (double)g_drop);
 
     GPT m;
     gpt_init(&m, &cfg);
@@ -214,14 +230,14 @@ static int cmd_gradcheck(int argc, char **argv) {
     }
 
     gpt_zero_grad(&m);
-    gpt_forward(&m, a);
+    grad_forward(&m, a);
     gpt_backward(&m, a);
 
     /* --- diagnostics: is the forward pass deterministic? ---------------- */
     {
-        const float l1 = gpt_forward(&m, a);
-        const float l2 = gpt_forward(&m, a);
-        const float l3 = gpt_forward(&m, a);
+        const float l1 = grad_forward(&m, a);
+        const float l2 = grad_forward(&m, a);
+        const float l3 = grad_forward(&m, a);
         printf("determinism: %.9f %.9f %.9f  (d12 %.3e, d23 %.3e)\n",
                l1, l2, l3, l1 - l2, l2 - l3);
     }
@@ -647,7 +663,8 @@ static void usage(void) {
         "  llm roundtrip --merges <f.merges.bin> --data <corpus.txt>\n"
         "  llm export    --ckpt <file> [--out weights.bin]\n"
         "  llm attncheck | lncheck\n"
-        "  llm gradcheck [--verbose]\n");
+        "  llm gradcheck [--layers L] [--heads H] [--emb C] [--ctx T] [--batch B]\n"
+        "                [--use-wo] [--dropout P] [--hd H] [--verbose]\n");
 }
 
 int main(int argc, char **argv) {
