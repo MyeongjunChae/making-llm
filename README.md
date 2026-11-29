@@ -32,6 +32,7 @@ $ llm sample --ckpt checkpoints/gpt-1.26m.bin --prompt "ROMEO:" --tokens 200
 | Hardware | i5-14400, 16 threads, no GPU |
 | Speed | ~3,400 tokens/s (idle machine); 825-1,000 tok/s under CPU contention |
 | Wall clock | 134 minutes for the 4,000 steps |
+| Second run | 2,000 steps with `--dropout 0.1`: best val 5.0756, train 4.40 (see below) |
 
 The article reports a trained loss of 3.9490 (perplexity 51.9). That number is
 a *training* loss from a single logged step, so it is the right thing to compare
@@ -65,9 +66,46 @@ Petruchio that I must. Go the queen wed
 
 (`llm sample --ckpt checkpoints/gpt-1.26m.bin --prompt "ROMEO:" --tokens 300 --temp 0.8 --top-k 40`)
 
-The fix is regularisation, not more steps: `--dropout 0.1` and/or early stopping
-around step 1500. Dropout is implemented and wired through every kernel; it is
-just off by default to keep the default run identical to the article's setup.
+The first fix to try is regularisation, not more steps: `--dropout 0.1` and/or
+early stopping. Dropout is implemented and wired through every kernel; it is off
+by default to keep the default run identical to the article's setup.
+
+### So I ran it: dropout 0.1, 2000 steps
+
+Same seed, same schedule, same batch, `--dropout 0.1`:
+
+| step | no dropout | dropout 0.1 |
+|---|---|---|
+| 250 | **6.2787** | 6.7044 |
+| 500 | **5.5101** | 5.7213 |
+| 750 | **5.2579** | 5.4610 |
+| 1000 | **5.1215** | 5.3060 |
+| 1250 | **5.0622** | 5.1951 |
+| 1500 | **5.0457** | 5.1201 |
+| 1750 | 5.0764 | **5.0812** |
+| 2000 | 5.0928 | **5.0756** |
+
+The honest verdict: **dropout did not beat the early-stopped baseline.** Its best
+val loss is 5.0756 against 5.0457 for the unregularised run at step 1500 — 0.03
+worse, and it is still drifting down when the budget runs out rather than
+crossing below. What dropout does buy is stability: it beats the unregularised
+run at the same 2000-step budget (5.0756 vs 5.0928) and its curve is flat instead
+of turning sharply upward. At 359k tokens and 1.26M parameters the model is not
+over-parameterised enough for dropout to pay for itself; the dominating problem
+is 24 epochs over one small corpus, which only more data fixes.
+
+The 2000-step dropout checkpoint also writes less fluent text than the memorising
+4000-step one — it has learned the shape of the dialogue without memorising lines:
+
+```
+ROMEO: baw him Must is thy friend,
+And wilt thought your subjection to our, bird
+My what, mistress it the bused the banus.
+Pest lords, sir; whian in dise, if I surst my son.
+```
+
+(`checkpoints/gpt-1.26m-dropout.bin`, val 5.0756, train 4.40 — the lower train
+loss of the 4000-step model is exactly the memorisation gap.)
 
 ## Architecture
 

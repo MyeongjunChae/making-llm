@@ -215,7 +215,8 @@ int cmd_train(int argc, char **argv) {
             if (gpt_load(&gpt, &tk, out_path, &step, &opt.m, &opt.v) == 0) {
                 opt.t = (int)step;
                 resumed = 1;
-                fprintf(stderr, "resumed from %s at step %lld\n", out_path, step);
+                printf("resumed from %s at step %lld\n", out_path, step);
+                fflush(stdout);
             }
         }
     }
